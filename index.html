@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Beam Expansion Tool</title>
+<style>
+    :root {
+        --bg: #0a0f1a;
+        --fg: #e8f9ff;
+        --accent1: #00eaff;
+        --accent2: #ff00d4;
+        --grid: rgba(255,255,255,0.06);
+        --panel: #0f1624;
+    }
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: Arial, sans-serif;
+    }
+    h1 {
+        text-align: center;
+        margin-top: 20px;
+        color: var(--accent1);
+    }
+    .container {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 20px;
+    }
+    .panel {
+        background: var(--panel);
+        padding: 20px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+        box-shadow: 0 0 20px #000a;
+    }
+    label { display:block; margin: 10px 0 4px; }
+    input, select {
+        width: 100%;
+        padding: 8px;
+        background: #111a2d;
+        color: var(--fg);
+        border: 1px solid #223;
+        border-radius: 5px;
+    }
+    .row {
+        display: flex;
+        gap: 20px;
+    }
+    .row > div { flex: 1; }
+    .tabs {
+        display: flex;
+        margin-bottom: 10px;
+    }
+    .tab {
+        padding: 10px 20px;
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+        color: var(--accent1);
+    }
+    .tab.active {
+        border-color: var(--accent2);
+        color: var(--accent2);
+    }
+    .diagram {
+        width: 100%;
+        height: 350px;
+        background: #0c1322;
+        border: 1px solid #111;
+        border-radius: 8px;
+        position: relative;
+    }
+    .grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(var(--grid) 1px, transparent 1px),
+          linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+        background-size: 40px 40px;
+    }
+    #sideViewCanvas, #topViewCanvas {
+        position: absolute;
+        inset: 0;
+    }
+    .settings-btn {
+        background: var(--accent2);
+        border: none;
+        padding: 8px 16px;
+        border-radius: 6px;
+        cursor: pointer;
+        color: #fff;
+        margin-top: 10px;
+    }
+    .settings-panel {
+        display: none;
+        padding-top: 20px;
+    }
+</style>
+</head>
+<body>
+<h1>Beam Expansion Calculator</h1>
+
+<div class="container">
+
+    <div class="panel">
+        <div class="row">
+            <div>
+                <label>Beam Divergence (degrees)</label>
+                <input id="divergence" type="number" value="12" step="0.01" />
+            </div>
+            <div>
+                <label>Distance</label>
+                <input id="distance" type="number" value="1.5" step="0.001" />
+            </div>
+            <div>
+                <label>Distance Unit</label>
+                <select id="distanceUnit">
+                    <option value="mi">Miles</option>
+                    <option value="km">Kilometers</option>
+                    <option value="ft">Feet</option>
+                    <option value="m">Meters</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="row" style="margin-top:20px;">
+            <div>
+                <label>Global Unit Mode</label>
+                <select id="globalUnit">
+                    <option value="imperial">Imperial</option>
+                    <option value="metric">Metric</option>
+                </select>
+            </div>
+            <div>
+                <label>Rounding (digits)</label>
+                <select id="rounding">
+                    <option value="0">Full Precision</option>
+                    <option value="2">2</option>
+                    <option value="3" selected>3</option>
+                    <option value="4">4</option>
+                </select>
+            </div>
+            <div>
+                <button class="settings-btn" onclick="toggleSettings()">Settings</button>
+            </div>
+        </div>
+
+        <div id="settingsPanel" class="settings-panel">
+            <label>Observer Arm Length (in or cm depending on mode)</label>
+            <input id="armLength" type="number" value="26" />
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="tabs">
+            <div class="tab active" id="tabSide" onclick="selectTab('side')">Side View</div>
+            <div class="tab" id="tabTop" onclick="selectTab('top')">Top View</div>
+        </div>
+
+        <div class="diagram">
+            <div class="grid"></div>
+            <canvas id="sideViewCanvas"></canvas>
+            <canvas id="topViewCanvas" style="display:none;"></canvas>
+        </div>
+    </div>
+
+    <div class="panel">
+        <h2 style="color:var(--accent1);">Computed Values</h2>
+        <div id="output" style="font-size:1.1em; line-height:1.6em;"></div>
+    </div>
+
+</div>
+
+<script>
+function toggleSettings() {
+    const panel = document.getElementById("settingsPanel");
+    panel.style.display = panel.style.display === "block" ? "none" : "block";
+}
+
+function selectTab(t) {
+    document.getElementById("tabSide").classList.toggle("active", t === "side");
+    document.getElementById("tabTop").classList.toggle("active", t === "top");
+    document.getElementById("sideViewCanvas").style.display = t === "side" ? "block" : "none";
+    document.getElementById("topViewCanvas").style.display = t === "top" ? "block" : "none";
+    update();
+}
+
+function convertDistance(d, unit) {
+    if (unit === "mi") return d * 1609.344;
+    if (unit === "km") return d * 1000;
+    if (unit === "ft") return d * 0.3048;
+    if (unit === "m")  return d;
+    return d;
+}
+
+function format(num) {
+    const r = parseInt(document.getElementById("rounding").value);
+    if (r === 0) return num.toString();
+    return num.toFixed(r);
+}
+
+function update() {
+    const divergence = parseFloat(document.getElementById("divergence").value);
+    const distVal = parseFloat(document.getElementById("distance").value);
+    const distUnit = document.getElementById("distanceUnit").value;
+    const globalUnit = document.getElementById("globalUnit").value;
+    const armLength = parseFloat(document.getElementById("armLength").value);
+
+    const d_m = convertDistance(distVal, distUnit);
+    const radius = d_m * Math.tan((divergence * Math.PI/180)/2);
+    const diameter = radius * 2;
+
+    const phi = 2 * Math.atan((diameter/2) / d_m);
+    const apparent = 2 * armLength * Math.tan(phi/2);
+
+    let dispDiameter, dispApparent, dispDistance;
+
+    if (globalUnit === "imperial") {
+        dispDiameter = diameter / 0.3048; // meters → feet
+        dispApparent = apparent; // arm length already in inches, apparent in same unit
+        dispDistance = d_m / 1609.344;
+    } else {
+        dispDiameter = diameter;
+        dispApparent = apparent;
+        dispDistance = d_m / 1000;
+    }
+
+    document.getElementById("output").innerHTML = `
+        Beam diameter at distance: <b>${format(dispDiameter)}</b> ${globalUnit==="imperial"?"ft":"m"}<br>
+        Apparent size at arm's length: <b>${format(dispApparent)}</b> ${globalUnit==="imperial"?"in":"cm"}<br>
+        Converted distance: <b>${format(dispDistance)}</b> ${globalUnit==="imperial"?"mi":"km"}
+    `;
+
+    drawSideView(diameter, d_m);
+    drawTopView(diameter, d_m);
+}
+
+function drawSideView(d, dist) {
+    const c = document.getElementById("sideViewCanvas");
+    const ctx = c.getContext("2d");
+    c.width = c.clientWidth;
+    c.height = c.clientHeight;
+
+    ctx.clearRect(0,0,c.width,c.height);
+
+    const margin = 40;
+    const x0 = margin;
+    const x1 = c.width - margin;
+    const scaleY = (c.height - margin*2) / d;
+    const centerY = c.height/2;
+
+    ctx.strokeStyle = "#00eaff";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.moveTo(x0, centerY);
+    ctx.lineTo(x1, centerY - (d/2)*scaleY);
+    ctx.moveTo(x0, centerY);
+    ctx.lineTo(x1, centerY + (d/2)*scaleY);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#ff00d4";
+    ctx.strokeRect(x1-2, centerY - (d/2)*scaleY, 4, (d)*scaleY);
+}
+
+function drawTopView(d, dist) {
+    const c = document.getElementById("topViewCanvas");
+    const ctx = c.getContext("2d");
+    c.width = c.clientWidth;
+    c.height = c.clientHeight;
+
+    ctx.clearRect(0,0,c.width,c.height);
+
+    const margin = 40;
+    const x0 = margin;
+    const x1 = c.width - margin;
+    const scaleR = (c.height - margin*2) / d;
+
+    ctx.strokeStyle = "#00eaff";
+    ctx.lineWidth = 2;
+
+    ctx.beginPath();
+    ctx.moveTo(x0, c.height/2);
+    ctx.lineTo(x1, c.height/2 - (d/2)*scaleR);
+    ctx.moveTo(x0, c.height/2);
+    ctx.lineTo(x1, c.height/2 + (d/2)*scaleR);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#ff00d4";
+    ctx.strokeRect(x1-2, c.height/2 - (d/2)*scaleR, 4, d*scaleR);
+}
+
+document.querySelectorAll("input, select").forEach(el => {
+    el.addEventListener("input", update);
+});
+
+update();
+</script>
+</body>
+</html>
